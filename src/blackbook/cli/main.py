@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import logging
+import subprocess
 import sys
 from pathlib import Path
 from typing import Optional
@@ -1229,6 +1230,162 @@ def backup(
         f"({size / (1024 * 1024):.1f} MiB)"
     )
     db.close()
+
+
+documents_app = typer.Typer(
+    add_completion=False,
+    help="Inspect, parse and index local documents (Document Intelligence).",
+)
+app.add_typer(documents_app, name="documents")
+
+
+def _engine(settings):
+    from blackbook.document_intelligence.engine import DocumentEngine
+
+    return DocumentEngine(_db(settings), settings)
+
+
+@documents_app.command("ingest")
+def documents_ingest(
+    path: Path = typer.Argument(..., exists=True, dir_okay=False, readable=True),
+    force: bool = typer.Option(False, "--force", help="Re-parse even if unchanged."),
+    mode: str = typer.Option("lightweight", "--mode", help="lightweight | deep"),
+    parser: str = typer.Option("", "--parser", help="Force a parser by name."),
+):
+    """Parse a document and index it through the normal BlackBook pipeline."""
+    settings = _setup(False)
+    try:
+        result = _engine(settings).ingest(
+            str(path), force=force, mode=mode, parser=parser
+        )
+    except Exception as exc:
+        ui.fail(str(exc), err_console)
+        raise typer.Exit(code=1) from exc
+    table = Table(title=f"document {result['status']}")
+    table.add_column("field")
+    table.add_column("value")
+    for key in (
+        "doc_id", "title", "format", "parser", "page_count", "chunks",
+        "elapsed_seconds",
+    ):
+        table.add_row(key, str(result.get(key)))
+    table.add_row("quality", str(result.get("quality", {}).get("status", "")))
+    console.print(table)
+    for warning in result.get("warnings", []):
+        ui.warn(warning, console)
+
+
+@documents_app.command("parse")
+def documents_parse(
+    path: Path = typer.Argument(..., exists=True, dir_okay=False, readable=True),
+    mode: str = typer.Option("lightweight", "--mode"),
+    parser: str = typer.Option("", "--parser"),
+):
+    """Extract structure and show the quality report without indexing."""
+    settings = _setup(False)
+    try:
+        result = _engine(settings).parse(str(path), mode=mode, parser=parser)
+    except Exception as exc:
+        ui.fail(str(exc), err_console)
+        raise typer.Exit(code=1) from exc
+    quality = result["quality"]
+    console.print(
+        f"[bold]{result['title']}[/bold] · {result['format']} · "
+        f"{result['page_count']} page(s) · parser {result['parser']}\n"
+        f"headings={result['heading_count']} tables={result['table_count']} "
+        f"forms={result['form_field_count']} chars={result['text_chars']}\n"
+        f"quality: [bold]{quality['status']}[/bold]"
+    )
+    for issue in quality["issues"]:
+        ui.warn(issue, console)
+    for warning in result["warnings"]:
+        ui.warn(warning, console)
+
+
+@documents_app.command("status")
+def documents_status(doc_id: int = typer.Argument(..., min=1)):
+    """Show the stored extraction and quality state of an indexed document."""
+    settings = _setup(False)
+    try:
+        result = _engine(settings).status(doc_id=doc_id)
+    except Exception as exc:
+        ui.fail(str(exc), err_console)
+        raise typer.Exit(code=1) from exc
+    console.print_json(json.dumps(result))
+
+
+@documents_app.command("quality")
+def documents_quality(
+    path: Optional[Path] = typer.Argument(None, exists=True, dir_okay=False),
+    doc_id: Optional[int] = typer.Option(None, "--doc-id", min=1),
+):
+    """Run the deterministic extraction-quality checks."""
+    if path is None and doc_id is None:
+        ui.fail("provide a path or --doc-id", err_console)
+        raise typer.Exit(code=2)
+    settings = _setup(False)
+    try:
+        result = _engine(settings).quality(
+            path=str(path) if path else "", doc_id=doc_id
+        )
+    except Exception as exc:
+        ui.fail(str(exc), err_console)
+        raise typer.Exit(code=1) from exc
+    console.print_json(json.dumps(result))
+
+
+@documents_app.command("compare")
+def documents_compare(
+    path_a: Path = typer.Argument(..., exists=True, dir_okay=False, readable=True),
+    path_b: Path = typer.Argument(..., exists=True, dir_okay=False, readable=True),
+):
+    """Compare two extractions (counts, quality, text similarity)."""
+    settings = _setup(False)
+    try:
+        result = _engine(settings).compare(str(path_a), str(path_b))
+    except Exception as exc:
+        ui.fail(str(exc), err_console)
+        raise typer.Exit(code=1) from exc
+    console.print_json(json.dumps(result))
+
+
+@app.command()
+def launcher():
+    """Terminal menu for server, ingestion and diagnostics (desktop entry)."""
+    commands = {
+        "1": ("Start MCP server (stdio)", ["serve"]),
+        "2": ("Start MCP server (HTTP)", ["serve", "--http"]),
+        "3": ("Ingest a document", None),
+        "4": ("Search the knowledge base", None),
+        "5": ("Corpus statistics", ["stats"]),
+        "6": ("Diagnostics", ["doctor"]),
+        "7": ("List sources", ["sources"]),
+        "8": ("Open documentation", None),
+    }
+    while True:
+        console.print("\n[bold cyan]BlackBook[/bold cyan] — management")
+        for key, (label, _) in commands.items():
+            console.print(f"  [bold]{key}[/bold]  {label}")
+        console.print("  [bold]0[/bold]  Quit")
+        choice = typer.prompt("Select", default="0").strip()
+        if choice in {"0", "q", ""}:
+            return
+        if choice not in commands:
+            ui.warn("unknown option", console)
+            continue
+        if choice == "3":
+            target = typer.prompt("Document path").strip()
+            args = ["documents", "ingest", target]
+        elif choice == "4":
+            query = typer.prompt("Query").strip()
+            args = ["search", query]
+        elif choice == "8":
+            readme = Path(__file__).resolve().parents[3] / "README.md"
+            console.print(str(readme))
+            continue
+        else:
+            args = commands[choice][1] or []
+        subprocess.run([sys.executable, "-m", "blackbook.cli.main", *args])
 
 
 @app.command()

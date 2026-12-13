@@ -12,10 +12,29 @@ from __future__ import annotations
 
 import logging
 
+from anyio import to_thread
 from mcp.server.fastmcp import FastMCP
 
-from blackbook.config import ensure_dirs, is_loopback_host, load_config
+from blackbook.config import ensure_dirs, load_config
+from blackbook.document_intelligence.mcp_tools import DocumentTools
 from blackbook.mcp import prompts, resources
+from blackbook.mcp.document_schemas import (
+    DocumentCompareInput,
+    DocumentCompareOutput,
+    DocumentIngestInput,
+    DocumentIngestOutput,
+    DocumentInspectInput,
+    DocumentInspectOutput,
+    DocumentPageReadInput,
+    DocumentPageReadOutput,
+    DocumentParseInput,
+    DocumentParseOutput,
+    DocumentQualityInput,
+    DocumentQualityOutput,
+    DocumentReprocessInput,
+    DocumentStatusInput,
+    DocumentStatusOutput,
+)
 from blackbook.mcp.schemas import (
     CaseSearchInput,
     CaseSearchOutput,
@@ -58,6 +77,7 @@ def build_server(settings=None, db: Database | None = None) -> FastMCP:
     ensure_dirs(settings)
     db = db or Database(settings.db_path)
     tools = KnowledgeTools(db, settings)
+    doc_tools = DocumentTools(db, settings)
 
     mcp = FastMCP(
         name="blackbook",
@@ -81,8 +101,10 @@ def build_server(settings=None, db: Database | None = None) -> FastMCP:
             "corpus, vocabulary, cases) for local state without spending a tool "
             "call, and the triage_observation, explain_technique, review_finding "
             "and draft_report prompts for framings that cite what the tools "
-            "return. BlackBook never executes commands or touches "
-            "remote systems."
+            "return. Use document_inspect/document_parse/document_ingest and the "
+            "other document_* tools to work with local documents; their paths are "
+            "restricted to the configured document roots. BlackBook never executes "
+            "commands or touches remote systems."
         ),
         host=settings.server.host,
         port=settings.server.port,
@@ -521,6 +543,171 @@ def build_server(settings=None, db: Database | None = None) -> FastMCP:
             meta=meta,
         )
         return tools.knowledge_context(inp)
+
+    # -- document intelligence ---------------------------------------------
+    #
+    # These read local files, never external targets, and every path is
+    # validated against settings.documents.roots before a parser sees it.
+    # All calls are offloaded to a worker thread so parsing cannot stall the
+    # MCP event loop.
+
+    @mcp.tool(
+        name="document_inspect",
+        description=(
+            "Validate a local document path and report its format, size, sha256, "
+            "and the parser that would handle it — without extracting content. "
+            "The path must be inside the configured document roots. Read-only."
+        ),
+    )
+    async def document_inspect(path: str) -> DocumentInspectOutput:
+        return (
+            await to_thread.run_sync(
+                doc_tools.document_inspect, DocumentInspectInput(path=path)
+            )
+        )
+
+    @mcp.tool(
+        name="document_parse",
+        description=(
+            "Extract a local document into structured pages, headings, tables, "
+            "form fields and provenance, and return an extraction-quality report. "
+            "Nothing is indexed. Paths are restricted to the document roots."
+        ),
+    )
+    async def document_parse(
+        path: str,
+        mode: str = "lightweight",
+        parser: str = "",
+        max_blocks: int = 50,
+    ) -> DocumentParseOutput:
+        return (
+            await to_thread.run_sync(
+                doc_tools.document_parse,
+                DocumentParseInput(
+                    path=path, mode=mode, parser=parser, max_blocks=max_blocks
+                ),
+            )
+        )
+
+    @mcp.tool(
+        name="document_ingest",
+        description=(
+            "Parse a local document and index it through BlackBook's existing "
+            "storage (documents, chunks, FTS5, embeddings, citations). Failed "
+            "quality checks are not indexed. Set background=true for a job id."
+        ),
+    )
+    async def document_ingest(
+        path: str,
+        force: bool = False,
+        mode: str = "lightweight",
+        parser: str = "",
+        background: bool = False,
+    ) -> DocumentIngestOutput:
+        return (
+            await to_thread.run_sync(
+                doc_tools.document_ingest,
+                DocumentIngestInput(
+                    path=path,
+                    force=force,
+                    mode=mode,
+                    parser=parser,
+                    background=background,
+                ),
+            )
+        )
+
+    @mcp.tool(
+        name="document_reprocess",
+        description=(
+            "Force re-extraction of an already indexed document (by path or "
+            "doc_id), optionally with a different parser, replacing its chunks "
+            "atomically. Use after a quality warning or to compare parsers."
+        ),
+    )
+    async def document_reprocess(
+        path: str = "",
+        doc_id: int | None = None,
+        parser: str = "",
+        mode: str = "lightweight",
+        background: bool = False,
+    ) -> DocumentIngestOutput:
+        return (
+            await to_thread.run_sync(
+                doc_tools.document_reprocess,
+                DocumentReprocessInput(
+                    path=path,
+                    doc_id=doc_id,
+                    parser=parser,
+                    mode=mode,
+                    background=background,
+                ),
+            )
+        )
+
+    @mcp.tool(
+        name="document_status",
+        description=(
+            "Report a background document job by job_id, or an indexed document's "
+            "stored extraction and quality state by doc_id."
+        ),
+    )
+    async def document_status(job_id: str = "", doc_id: int | None = None) -> DocumentStatusOutput:
+        return (
+            await to_thread.run_sync(
+                doc_tools.document_status,
+                DocumentStatusInput(job_id=job_id, doc_id=doc_id),
+            )
+        )
+
+    @mcp.tool(
+        name="document_quality",
+        description=(
+            "Return the deterministic extraction-quality report (status, issues, "
+            "page/text/table coverage) for an indexed doc_id or a local path."
+        ),
+    )
+    async def document_quality(path: str = "", doc_id: int | None = None) -> DocumentQualityOutput:
+        return (
+            await to_thread.run_sync(
+                doc_tools.document_quality,
+                DocumentQualityInput(path=path, doc_id=doc_id),
+            )
+        )
+
+    @mcp.tool(
+        name="document_page_read",
+        description=(
+            "Read one page of a parsed document with its blocks and exact page "
+            "number. Office formats use their logical page anchor (sheet/slide). "
+            "Read-only."
+        ),
+    )
+    async def document_page_read(
+        path: str = "", doc_id: int | None = None, page: int = 1
+    ) -> DocumentPageReadOutput:
+        return (
+            await to_thread.run_sync(
+                doc_tools.document_page_read,
+                DocumentPageReadInput(path=path, doc_id=doc_id, page=page),
+            )
+        )
+
+    @mcp.tool(
+        name="document_compare",
+        description=(
+            "Compare the extraction of two local documents: page/text/heading/"
+            "table counts, quality status, and text similarity. Nothing is "
+            "indexed; both paths must be inside the document roots."
+        ),
+    )
+    async def document_compare(path_a: str, path_b: str) -> DocumentCompareOutput:
+        return (
+            await to_thread.run_sync(
+                doc_tools.document_compare,
+                DocumentCompareInput(path_a=path_a, path_b=path_b),
+            )
+        )
 
     # -- resources ---------------------------------------------------------
     #

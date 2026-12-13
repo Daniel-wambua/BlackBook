@@ -442,6 +442,20 @@ query_log:
   # install.
   max_entries: 5000
 
+documents:
+  # Complete filesystem allowlist for the document_* MCP tools and
+  # `blackbook documents`. Nothing outside these roots can be read.
+  roots:
+    - ~/.blackbook/documents
+  max_file_bytes: 104857600   # 100 MB
+  max_pages: 2000
+  workers: 2                  # background ingest threads; lazily created
+  batch_size: 20
+  timeout_seconds: 300
+  cache_max_entries: 500      # parsed-document cache entries
+  mode: lightweight           # lightweight | deep (Docling/layout/OCR)
+  enable_ocr: false           # deep mode may attempt OCR via system Tesseract
+
 server:
   # HTTP transport settings (only used by `blackbook serve --http`; stdio
   # ignores all of these).

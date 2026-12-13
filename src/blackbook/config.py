@@ -144,6 +144,26 @@ class QueryLogConfig(BaseModel):
     max_entries: int = 5000
 
 
+class DocumentsConfig(BaseModel):
+    """Document Intelligence limits.
+
+    ``roots`` is the complete filesystem allowlist for ``document_*`` MCP
+    tools. Nothing outside it can be inspected, parsed or ingested.
+    """
+
+    roots: list[str] = Field(
+        default_factory=lambda: [str(expand_path("~/.blackbook/documents"))]
+    )
+    max_file_bytes: int = 100 * 1024 * 1024
+    max_pages: int = 2000
+    workers: int = 2
+    batch_size: int = 20
+    timeout_seconds: int = 300
+    cache_max_entries: int = 500
+    mode: Literal["lightweight", "deep"] = "lightweight"
+    enable_ocr: bool = False
+
+
 class ServerConfig(BaseModel):
     """Network settings for the HTTP transport.
 
@@ -580,6 +600,7 @@ class Settings(BaseSettings):
     retrieval: RetrievalConfig = Field(default_factory=RetrievalConfig)
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
     query_log: QueryLogConfig = Field(default_factory=QueryLogConfig)
+    documents: DocumentsConfig = Field(default_factory=DocumentsConfig)
     server: ServerConfig = Field(default_factory=ServerConfig)
     sources: list[SourceConfig] = Field(default_factory=_default_sources)
 
@@ -664,6 +685,9 @@ def load_config(config_path: str | Path | None = None) -> Settings:
     for src in settings.sources:
         if src.directory:
             src.directory = str(expand_path(src.directory))
+    settings.documents.roots = [
+        str(expand_path(root)) for root in settings.documents.roots
+    ]
     return settings
 
 
@@ -672,3 +696,5 @@ def ensure_dirs(settings: Settings) -> None:
     settings.home.mkdir(parents=True, exist_ok=True)
     settings.raw_dir.mkdir(parents=True, exist_ok=True)
     settings.db_path.parent.mkdir(parents=True, exist_ok=True)
+    for root in settings.documents.roots:
+        Path(root).expanduser().mkdir(parents=True, exist_ok=True)

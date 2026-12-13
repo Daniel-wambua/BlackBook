@@ -35,6 +35,14 @@ def test_server_registers_all_tools_with_structured_schemas():
             "knowledge_report_draft",
             "knowledge_sources",
             "knowledge_compare",
+            "document_inspect",
+            "document_parse",
+            "document_ingest",
+            "document_reprocess",
+            "document_status",
+            "document_quality",
+            "document_page_read",
+            "document_compare",
         }
         assert set(by_name) == expected
         assert all(tool.inputSchema.get("type") == "object" for tool in by_name.values())

@@ -297,3 +297,14 @@ blackbook ingest --source hacktricks   # one source
 blackbook ingest --source 0xdf --force # re-fetch even if unchanged
 blackbook ingest --no-graph            # skip the post-ingest graph rebuild
 ```
+
+
+## Per-file document ingestion (v0.10.0)
+
+`blackbook documents ingest PATH` and the `document_*` MCP tools are a second
+entry point that does not require a configured source. They use the same
+`Database.upsert_document()` / `replace_chunks()` path under source id
+`documents`, so indexing, citations and retrieval are unchanged. Files are
+restricted to `documents.roots`; unchanged content is skipped by sha256 and a
+changed file replaces its chunks atomically. See
+`docs/engineering/DOCUMENT_INTELLIGENCE_ARCHITECTURE.md`.
