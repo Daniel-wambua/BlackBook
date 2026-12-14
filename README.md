@@ -2,16 +2,16 @@
 
 <img src="assets/blackbook-mcp-final-refined.png" alt="BlackBook MCP Logo" width="220" style="margin-bottom: 20px;"/>
 
-# BlackBook MCP v0.9.0
+# BlackBook MCP v0.10.0
 ### Source-Grounded Cybersecurity and bugbounty Knowledge & Research MCP
 
-[![Version](https://img.shields.io/badge/version-0.9.0-22d3ee?style=flat-square)](#)
+[![Version](https://img.shields.io/badge/version-0.10.0-22d3ee?style=flat-square)](#)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![Protocol](https://img.shields.io/badge/protocol-MCP-6b6bec?style=flat-square)](https://modelcontextprotocol.io/)
-[![MCP Tools](https://img.shields.io/badge/MCP%20tools-12-2ea043?style=flat-square)](#available-mcp-tools)
+[![MCP Tools](https://img.shields.io/badge/MCP%20tools-20-2ea043?style=flat-square)](#available-mcp-tools)
 [![Retrieval](https://img.shields.io/badge/retrieval-FTS5%20%2B%20Semantic-22b8f0?style=flat-square)](#retrieval-architecture)
 [![Sources](https://img.shields.io/badge/sources-26%20default%20sources-8957e5?style=flat-square)](#what-it-is)
-[![Tests](https://img.shields.io/badge/tests-404%20passing-3fb950?style=flat-square)](#testing)
+[![Tests](https://img.shields.io/badge/tests-452%20passing-3fb950?style=flat-square)](#testing)
 [![Status](https://img.shields.io/badge/status-alpha-f59e0b?style=flat-square)](#roadmap)
 [![License](https://img.shields.io/badge/license-MIT-8f5be8?style=flat-square)](LICENSE)
 [![Read only](https://img.shields.io/badge/read%20only-no%20execution-eab308?style=flat-square)](#security-model)
@@ -65,7 +65,7 @@ Claude is the orchestrator.
 
 ## Architecture Overview
 
-BlackBook MCP v0.9.0 is a source-grounded knowledge system: every query flows through
+BlackBook MCP v0.10.0 is a source-grounded knowledge system: every query flows through
 a hybrid retrieval facade, is enriched (never gated) by a knowledge graph, and returns
 results that resolve to exact, verifiable citations. Nothing is executed.
 
@@ -82,10 +82,10 @@ results that resolve to exact, verifiable citations. Nothing is executed.
   "nodeTextColor": "#fee2e2"
 }}}%%
 graph TD
-    A[AI Agent - Claude / Cursor / VS Code] -->|MCP Protocol over stdio| B[BlackBook MCP Server v0.9.0]
+    A[AI Agent - Claude / Cursor / VS Code] -->|MCP Protocol over stdio| B[BlackBook MCP Server v0.10.0]
 
     B --> C[Hybrid Retrieval Facade]
-    B --> D[12 Knowledge Tools]
+    B --> D[20 MCP Tools]
     B --> E[Knowledge Graph]
 
     C --> F[FTS5 BM25 - always on]
@@ -181,7 +181,12 @@ source chunk.
   index; evidence-linked edges enrich technique dossiers and case search without
   ever gating retrieval
 * **Modular ingestion** via a `SourceAdapter` interface (add sources without a rewrite)
-* **CLI** for ingestion, search, graph, stats, sources, diagnostics
+* **Document Intelligence** (v0.10.0): structure-aware per-file parsing for PDF,
+  scanned PDF (deep-mode OCR), DOCX, XLSX, PPTX, HTML and Markdown with page/
+  section/table/form provenance, a deterministic quality gate, parse caching and
+  incremental re-indexing; Docling and LlamaIndex are optional
+* **CLI** for ingestion, search, graph, stats, sources, diagnostics, documents
+* **Linux desktop launcher**
 * **MCP server over stdio** (default) for Claude Code / Cursor / VS Code, with an
   optional **streamable-http** transport (`serve --http`) for a shared network server
 
@@ -199,11 +204,51 @@ pip install -e .
 # optional: semantic/embedding search (Phase 3)
 uv pip install -e ".[semantic]"
 
+# optional: document intelligence (Docling, LlamaIndex Core, pypdf)
+uv pip install -e ".[documents]"
+
+# optional: DOCX / XLSX / PPTX support
+uv pip install -e ".[documents-office]"
+
+# packaging only: rebuild launcher icons from the official logo
+uv pip install -e ".[icons]"
+
 # development / tests
 uv pip install -e ".[dev]"
 ```
 
 This installs two CLI entry points: `blackbook` and `cyber-knowledge` (alias).
+
+Deep-mode OCR uses PyMuPDF's Tesseract integration, so the `tesseract-ocr`
+system package is required for scanned PDFs; it is not a Python dependency.
+
+## Kali Linux desktop launcher
+
+The launcher is optional and never required for headless deployments. It is a
+valid freedesktop entry that opens a terminal running `blackbook launcher` —
+a small menu over the existing CLI, not a second application.
+
+```bash
+# user-level (~/.local/share), no root
+scripts/install-desktop.sh
+
+# system-wide (/usr/share)
+sudo scripts/install-desktop.sh --system
+
+# explicit interpreter / virtualenv executable
+scripts/install-desktop.sh --exec /path/to/venv/bin/blackbook
+
+# remove the entry and icons only
+scripts/uninstall-desktop.sh [--system]
+```
+
+The installer resolves the real `blackbook` executable, installs the official
+logo at 16–512 px into the hicolor theme, validates the entry when
+`desktop-file-validate` is present, and refreshes desktop/icon caches. The
+uninstaller removes only `blackbook.desktop` and its icons; it never touches
+the database, documents, caches or configuration. Works on Kali XFCE and
+GNOME; other freedesktop environments pick up the same files. See
+`docs/engineering/KALI_DESKTOP_INTEGRATION.md`.
 
 ## Configuration
 
@@ -327,6 +372,57 @@ blackbook ingest --source local_pdfs
 
 PDFs are chunked per page with page-number citations. They default to
 `authority: user` and are **not** treated as authoritative.
+
+## Document Intelligence
+
+`blackbook documents` is a second, structure-aware ingestion path for individual
+files. It writes the same `documents` / `chunks` rows as the source adapters, so
+FTS5, semantic search, citations and the graph keep working; there is no second
+index and no separate vector store.
+
+```bash
+blackbook documents inspect report.pdf     # validate + show parser choice
+blackbook documents parse report.pdf       # structure + quality, no indexing
+blackbook documents ingest report.pdf      # parse + index
+blackbook documents ingest scan.pdf --mode deep   # OCR attempt via Tesseract
+blackbook documents ingest report.docx --parser office --force
+blackbook documents quality --doc-id 12    # stored quality report
+blackbook documents status 12              # parser, pages, chunks, warnings
+blackbook documents compare old.pdf new.pdf
+```
+
+**Formats and parsers.** PDF uses PyMuPDF (per-page text, font-aware headings,
+code blocks, tables, AcroForm fields via pypdf). HTML uses BeautifulSoup;
+Markdown/plain text use the standard library. DOCX, XLSX and PPTX use
+`[documents-office]`. When installed, Docling is the deep-mode primary parser
+for complex layouts and extra formats; PyMuPDF remains the baseline fallback.
+LlamaIndex Core is optional and used only for transient Document/Node
+construction — BlackBook remains the owner of every id, chunk and citation.
+
+**Quality gate.** Extraction is checked for page coverage, empty pages, text
+volume, heading/table recovery, invalid page references, duplicate pages,
+suspicious characters and parser warnings. Statuses are `passed`, `warning`,
+`failed` and `requires_review`. `failed` is never indexed; `requires_review`
+(for example a scanned PDF with no OCR) needs an explicit `--force`. Original
+parser output is cached under `~/.blackbook/cache/documents/` and normalized
+content is indexed separately.
+
+**Limits and safety.** Only paths inside `documents.roots` (default
+`~/.blackbook/documents`) are readable. Absolute paths, `..`, symlink escapes,
+oversized files, bad magic bytes and zip bombs are rejected before parsing.
+Files are never modified or overwritten. Incremental ingest skips unchanged
+files by sha256 and replaces chunks atomically on change.
+
+```yaml
+documents:
+  roots: ["~/knowledge/documents"]
+  max_file_bytes: 104857600
+  max_pages: 2000
+  workers: 2
+  cache_max_entries: 500
+  mode: lightweight          # lightweight | deep
+  enable_ocr: false          # deep mode may still attempt OCR via Tesseract
+```
 
 ## Searching
 
@@ -514,7 +610,7 @@ the banner and logs never corrupt an MCP client's stream.
 ██████╔╝███████╗██║  ██║╚██████╗██║  ██╗██████╔╝╚██████╔╝╚██████╔╝██║  ██╗
 ╚═════╝ ╚══════╝╚═╝  ╚═╝ ╚═════╝╚═╝  ╚═╝╚═════╝  ╚═════╝  ╚═════╝ ╚═╝  ╚═╝
   Source-grounded cybersecurity knowledge & research MCP
-  v0.9.0  ·  stdio  ·  read-only · no execution · every claim cited
+  v0.10.0  ·  stdio  ·  read-only · no execution · every claim cited
   corpus  <live database count> sources · <live count> docs · <live count> chunks · <live count> embeddings
   graph   <live count> entities · <live count> relationships · <live count> cases
 ```
@@ -556,8 +652,18 @@ files stay clean.
 | `knowledge_report_draft` | ✅ | Cautious report drafts from local case evidence |
 | `knowledge_sources` | ✅ | Configured sources, index counts, and freshness (last fetch, revision) |
 | `knowledge_compare` | ✅ | Independent multi-source evidence comparison |
+| `document_inspect` | ✅ | Validate a local document and report format/size/parser |
+| `document_parse` | ✅ | Structure-aware extraction + quality report, no indexing |
+| `document_ingest` | ✅ | Parse and index through the existing BlackBook storage |
+| `document_reprocess` | ✅ | Force re-extraction (optionally another parser), atomic replace |
+| `document_status` | ✅ | Background job status, or stored state for a doc_id |
+| `document_quality` | ✅ | Deterministic extraction-quality report |
+| `document_page_read` | ✅ | Read one page with exact page/block provenance |
+| `document_compare` | ✅ | Compare two extractions (counts, quality, similarity) |
 
-Only implemented tools are registered; nothing is stubbed or faked.
+Only implemented tools are registered; nothing is stubbed or faked. The
+`document_*` tools are restricted to `documents.roots` and run off the event
+loop; they never fetch URLs or execute anything.
 
 ### MCP resources
 
@@ -756,10 +862,14 @@ src/blackbook/
   retrieval/           lexical / hybrid / reranker / chunking
   knowledge/           source resolution (citation -> excerpt)
   storage/             SQLite (FTS5 + JSON1), models, migrations
-  cli/                 Typer CLI
+  document_intelligence/  safety, parsers, quality, pipeline, engine, MCP tools
+  cli/                 Typer CLI (`documents`, `launcher`)
   utils/               path-safety helpers
 tests/                 unit + fixtures (+ integration)
 docs/                  architecture, ingestion, retrieval, mcp, security
+docs/engineering/      document intelligence audit/architecture/benchmarks, desktop
+packaging/linux/       freedesktop entry
+scripts/               desktop install/uninstall, icon generation
 ```
 
 ## Testing
@@ -771,10 +881,15 @@ python -m pytest tests -q
 Tests cover chunking, storage/FTS5 sync, every source adapter (offline
 fixtures: HackTricks, 0xdf, GitHub markdown, GTFOBins, LOLBAS, ATT&CK STIX),
 retrieval & reranking, semantic embeddings & hybrid merge, MCP tools,
-provenance round-trips, and path safety. Semantic tests use a deterministic
-model-free embedder so they run offline with no model download; one real-model
-test skips cleanly when the `[semantic]` extra isn't installed. PDF tests use a
-generated PDF and skip if `reportlab` isn't installed.
+provenance round-trips, and path safety. The v0.10.0 additions cover synthetic
+PDFs (text, scanned, corrupt, page provenance), Markdown/HTML tables, incremental
+ingest and reprocess, transaction rollback, quality gating, MCP path restrictions
+and background jobs, desktop entry/icon installation, and version consistency.
+Semantic tests use a deterministic model-free embedder so they run offline with
+no model download; one real-model test skips cleanly when the `[semantic]` extra
+isn't installed. PDF fixtures are generated with PyMuPDF. Office tests skip
+cleanly when `[documents-office]` is not installed, and Docling/LlamaIndex
+comparisons are skipped when those optional extras are absent.
 
 ## Roadmap
 
@@ -797,6 +912,10 @@ generated PDF and skip if `reportlab` isn't installed.
   per-source freshness reporting; a per-document source-diversity cap in retrieval;
   search diagnostics in `blackbook doctor`; and an incremental knowledge-graph rebuild
   that caches per-document term extraction
+- [x] **Phase 9 (v0.10.0)**: Document Intelligence Engine (PyMuPDF/pypdf baseline,
+  optional Docling and LlamaIndex, Office/HTML/Markdown parsers, forms, tables,
+  quality gates, parse cache, incremental ingest, eight `document_*` MCP tools)
+  and an optional Kali Linux desktop launcher built from the official logo
 
 ## License
 

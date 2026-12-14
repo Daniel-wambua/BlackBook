@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=BlackBook
+GenericName=Cybersecurity Knowledge
+Comment=Source-Grounded Cybersecurity Knowledge and Research MCP
+Exec=blackbook launcher
+Icon=blackbook
+Terminal=true
+Categories=Development;Security;Utility;
+Keywords=cybersecurity;pentest;research;mcp;knowledge;bugbounty;
+StartupNotify=false

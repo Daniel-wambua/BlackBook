@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "blackbook-mcp"
-version = "0.9.0"
+version = "0.10.0"
 description = "BlackBook MCP — a source-grounded cybersecurity knowledge & research MCP server"
 readme = "README.md"
 license = { text = "MIT" }
@@ -50,9 +50,27 @@ semantic = [
     "numpy>=1.26,<3.0",
     "sentence-transformers>=2.7,<5.0",
 ]
-# Development / test extras.
+# Document Intelligence. Everything here is optional; the core PDF path uses
+# PyMuPDF, which is already a runtime dependency.
+documents = [
+    "pypdf>=5.0,<7.0",
+    "docling>=2.0,<3.0",
+    "llama-index-core>=0.11,<1.0",
+]
+documents-office = [
+    "python-docx>=1.1,<2.0",
+    "openpyxl>=3.1,<4.0",
+    "python-pptx>=1.0,<2.0",
+]
+# Rebuild the launcher icon set from the official PNG (packaging time only).
+icons = [
+    "Pillow>=10.0,<13.0",
+]
+# Development / test extras. pypdf is repeated from [documents] because the
+# PDF AcroForm tests need it; without it those tests would skip in CI.
 dev = [
     "numpy>=1.26,<3.0",
+    "pypdf>=5.0,<7.0",
     "pytest>=8.0,<9.0",
     "pytest-cov>=4.0,<6.0",
 ]

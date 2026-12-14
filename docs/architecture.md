@@ -70,6 +70,22 @@ identically whether or not the graph is built.
    chunk and can be resolved to its exact text via `knowledge_source`. Nothing is
    fabricated.
 
+## Document Intelligence (v0.10.0)
+
+Individual files can be ingested through `document_*` tools / `blackbook
+documents` without being part of a configured source. The path is:
+
+```
+validate (roots, size, magic, symlink, zip) -> parser registry -> CanonicalDocument
+ -> quality gate -> sha256 cache -> Chunk rows -> Database.upsert_document/replace_chunks
+```
+
+This writes the same `documents`/`chunks` tables as the source-adapter pipeline,
+under source id `documents`; there is no second registry or vector store. Parsers:
+PyMuPDF + pypdf (PDF), BeautifulSoup (HTML), stdlib (Markdown/text), optional
+Docling (deep mode), optional python-docx/openpyxl/python-pptx (Office). LlamaIndex
+Core is an optional transient interop helper only.
+
 ## Data flow (ingestion)
 
 ```

@@ -76,7 +76,7 @@ def test_resources_do_not_disturb_the_tool_registration():
             return await server.list_tools()
 
         tools = asyncio.run(list_tools())
-        assert len(tools) == 12
+        assert len(tools) == 20
         assert all(t.outputSchema for t in tools)
     finally:
         db.close()

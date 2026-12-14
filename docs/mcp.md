@@ -236,6 +236,25 @@ entity exists) are reported separately, exactly as in `knowledge_technique`.
 }
 ```
 
+### `document_*` (v0.10.0)
+
+Eight tools operate on local files inside `settings.documents.roots`. They never
+fetch URLs or execute anything. All parsing is offloaded from the event loop.
+
+| Tool | Input | Effect |
+|---|---|---|
+| `document_inspect` | `path` | Validate and report format, size, sha256, parser; no extraction |
+| `document_parse` | `path`, `mode`, `parser`, `max_blocks` | Extract structure + quality report; no indexing |
+| `document_ingest` | `path`, `force`, `mode`, `parser`, `background` | Parse and index into the existing corpus |
+| `document_reprocess` | `path` or `doc_id`, `parser`, `mode`, `background` | Force re-extraction with atomic chunk replacement |
+| `document_status` | `job_id` or `doc_id` | Background job state or stored document state |
+| `document_quality` | `path` or `doc_id` | Deterministic quality report |
+| `document_page_read` | `path` or `doc_id`, `page` | One page with blocks and exact page number |
+| `document_compare` | `path_a`, `path_b` | Counts, quality and text similarity |
+
+Quality statuses: `passed`, `warning`, `failed`, `requires_review`. `failed` is
+never indexed; `requires_review` needs `force`.
+
 ### `knowledge_context`
 
 Manage **local investigation state** — the one tool that writes, and only to the

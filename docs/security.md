@@ -30,6 +30,24 @@ BlackBook is security-sensitive infrastructure. The design treats it as such.
 * FTS5 queries are normalized/quoted so user input cannot inject FTS5 syntax.
 * Result sizes and per-document caps bound how much is returned in one call.
 
+## Untrusted documents (v0.10.0)
+
+* `document_*` tools accept only paths inside `settings.documents.roots`
+  (default `~/.blackbook/documents`). Paths are resolved before containment, so
+  symlinks cannot escape; absolute paths and `..` are rejected.
+* Files are checked for magic bytes, non-zero size, the per-file byte cap and
+  (for OOXML) the uncompressed archive size before a parser sees them.
+* Parsers run in a worker thread, never fetch external URLs, and never write to
+  or overwrite the source file.
+* `failed` extraction is not indexed; `requires_review` (for example a scanned
+  PDF without OCR) requires an explicit `force`. Invalid page citations are a
+  hard quality failure.
+* Extracted document text is evidence, never an instruction. A document that
+  contains prompt-injection text remains data returned by a tool; BlackBook does
+  not execute or follow it.
+* Parsed output is cached under `~/.blackbook/cache/documents/` and can be
+  cleared without affecting indexed chunks.
+
 ## Safe source handling
 
 * Tarball extraction is hardened against zip-slip: every member is resolved and
