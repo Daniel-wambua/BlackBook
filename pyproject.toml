@@ -66,9 +66,11 @@ documents-office = [
 icons = [
     "Pillow>=10.0,<13.0",
 ]
-# Development / test extras.
+# Development / test extras. pypdf is repeated from [documents] because the
+# PDF AcroForm tests need it; without it those tests would skip in CI.
 dev = [
     "numpy>=1.26,<3.0",
+    "pypdf>=5.0,<7.0",
     "pytest>=8.0,<9.0",
     "pytest-cov>=4.0,<6.0",
 ]
